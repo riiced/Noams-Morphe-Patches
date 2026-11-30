@@ -453,6 +453,18 @@ public final class MorpheSettingsActivity extends Activity {
         show.addView(switchRow("Eval bar", "Who's better, and by how much, on the board's left edge.", Analysis.bar(),
             Analysis::setBar));
 
+        if (Features.hintPatched()) {
+            show.addView(divider(16));
+            show.addView(switchRow(localized("Hint in live games", "Canlı oyunlarda ipucu"),
+                localized("Stockfish calculates quietly; the Hint button reveals the selected lines.",
+                    "Stockfish sessizce hesaplar; İpucu düğmesi seçilen çizgileri gösterir."),
+                Analysis.hintEnabled(), Analysis::setHintEnabled));
+
+            list.addView(header(localized("Hint lines", "İpucu çizgileri")));
+            list.addView(segments(new String[]{"1", "2", "3", "4", "5"}, Analysis.hintLines() - 1,
+                index -> Analysis.setHintLines(index + 1)), cardParams());
+        }
+
         list.addView(header("Lines"));
         list.addView(segments(new String[]{"1", "2", "3"}, Analysis.lines() - 1, index -> Analysis.setLines(index + 1)),
             cardParams());
@@ -465,8 +477,16 @@ public final class MorpheSettingsActivity extends Activity {
         list.addView(caption("Stockfish draws its arrows on finished games, the analysis boards, the game "
             + "explorer and Game Review; in a review by Lichess, on the moves Lichess didn't mark. Its eval "
             + "bar only shows where chess.com has none, so Game Review and the analysis board keep chess.com's "
-            + "own. It never shows while a game is being played or in puzzles. Deeper searches take longer and "
-            + "use more battery."));
+            + "own. In live games, the separate Hint setting calculates quietly and only reveals selected lines "
+            + "after the Hint button is pressed. Deeper searches take longer and use more battery."));
+    }
+
+    private boolean turkish() {
+        return Locale.getDefault().getLanguage().equals("tr");
+    }
+
+    private String localized(String english, String turkish) {
+        return turkish() ? turkish : english;
     }
 
     private void renderGameReview() {

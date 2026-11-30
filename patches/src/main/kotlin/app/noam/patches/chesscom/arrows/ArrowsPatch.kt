@@ -94,7 +94,7 @@ private fun Document.addString(name: String, value: String) {
 }
 
 private val arrowsResourcePatch = resourcePatch(
-    description = "Adds the Arrows and Clear buttons to the game control bars.",
+    description = "Adds Arrows and Clear buttons to the game control bars.",
 ) {
     execute {
         document("res/values/strings.xml").use { document ->
@@ -133,7 +133,6 @@ private val arrowsResourcePatch = resourcePatch(
                     "morpheClearArrowsControlView", "clear", "glyph_board_simple_badge_cross", "morphe_clear_arrows",
                     "@+id/morpheArrowsControlView", "@+id/$afterId",
                 )
-                before.setAttribute("app:layout_constraintEnd_toStartOf", "@+id/morpheArrowsControlView")
                 after.setAttribute("app:layout_constraintStart_toEndOf", "@+id/morpheClearArrowsControlView")
                 after.parentNode.insertBefore(draw, after)
                 after.parentNode.insertBefore(clear, after)

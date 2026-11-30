@@ -98,13 +98,9 @@ final class LocalAnalysisFlow {
     }
 
     private static void runCollect(AppTypes types, String pgn, FlowBridge.Emitter emitter) throws Throwable {
-        Activity activity = Utils.topActivity();
-        // Fair-play gate: never analyse while a game against a person is on screen.
-        if (GameReview.isLiveMatch(activity)) {
-            Log.w(TAG, "Analysis request blocked: a live match is on screen.");
-            return;
-        }
-
+        // This flow is entered from the finished-game Game Review action. The chooser can briefly
+        // leave the finished game's activity on top, so do not apply the live-board fair-play gate
+        // here; that gate belongs to the board Stockfish callback, not to an explicit review request.
         if (Utils.context() == null) return;
 
         // How hard to look: the depth picked on the welcome screens or in Noam's Patches.

@@ -41,6 +41,9 @@ public final class Arrows {
         float engineScore = Float.NaN;
         int engineMate;
         boolean engineOver;
+        boolean engineHidden;
+        int hintStage;
+        boolean hintPending;
 
         boolean isEmpty() {
             return arrows.isEmpty() && squares.isEmpty();
@@ -174,15 +177,61 @@ public final class Arrows {
         marks.engineScore = score;
         marks.engineMate = mate;
         marks.engineOver = over;
+        marks.engineHidden = false;
+        if (marks.hintPending) {
+            marks.hintPending = false;
+            marks.hintStage = moves.length == 0 ? 0 : 1;
+        }
         marks.invalidate();
+    }
+
+    /** Stores a live-game result without drawing it; the Hint button reveals it later. */
+    public static void storeEngine(View screen, int[][] moves, float score, int mate, boolean over) {
+        Marks marks = marksNear(screen);
+        if (marks == null) return;
+        marks.engineMoves = moves;
+        marks.engineScore = score;
+        marks.engineMate = mate;
+        marks.engineOver = over;
+        marks.engineHidden = true;
+        if (marks.hintPending) {
+            marks.hintPending = false;
+            marks.hintStage = moves.length == 0 ? 0 : 1;
+            marks.invalidate();
+        }
     }
 
     public static void clearEngine(View screen) {
         Marks marks = marksNear(screen);
-        if (marks == null || (marks.engineMoves.length == 0 && Float.isNaN(marks.engineScore))) return;
+        if (marks == null) return;
         marks.engineMoves = new int[0][];
         marks.engineScore = Float.NaN;
+        marks.engineMate = 0;
+        marks.engineOver = false;
+        marks.engineHidden = false;
+        marks.hintStage = 0;
+        marks.hintPending = false;
         marks.invalidate();
+    }
+
+    /** First press reveals the origin square; second press reveals the best-move arrow. */
+    static boolean hint(View button) {
+        Marks marks = marksNear(button);
+        if (marks == null) return false;
+        if (marks.hintStage == 1) {
+            marks.hintStage = 2;
+            marks.invalidate();
+            return true;
+        }
+        if (marks.hintStage == 2) return true;
+        if (marks.engineMoves.length > 0) {
+            marks.hintStage = 1;
+            marks.invalidate();
+            return true;
+        }
+        marks.hintPending = true;
+        Analysis.requestLiveHint();
+        return true;
     }
 
     static void register(ArrowsButton button) {

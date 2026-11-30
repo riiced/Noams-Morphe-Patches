@@ -23,8 +23,8 @@ import app.noam.extension.chesscom.gamereview.GameReview;
 
 /**
  * Stockfish on the phone, offline: best-move arrows, and an eval bar where chess.com has none, on
- * the boards of the screens below. Live and daily games, puzzles and anything else played against
- * a person never get it.
+ * the boards of the screens below. In live games the selected Hint setting may precompute lines,
+ * but nothing is drawn until the Hint button reveals it; puzzles never get it.
  */
 public final class Analysis {
     /**
@@ -54,6 +54,8 @@ public final class Analysis {
     private static final String LINES = "stockfish_lines";
     private static final String ARROWS = "stockfish_arrows";
     private static final String BAR = "stockfish_bar";
+    private static final String HINT = "stockfish_hint";
+    private static final String HINT_LINES = "stockfish_hint_lines";
     /** The engine holds its network in memory, so it stops when nothing has asked for a while. */
     private static final long IDLE_MS = 120_000;
 
@@ -70,6 +72,8 @@ public final class Analysis {
     /** The position the board shows now; older searches stop and their results are dropped. */
     private static volatile String wanted;
     private static WeakReference<View> wantedScreen = new WeakReference<>(null);
+    /** A live game's current position is registered, but never analysed automatically. */
+    private static volatile boolean liveGame;
     private static volatile boolean searching;
     private static boolean failed;
     private static Method fenGetter;
@@ -93,10 +97,31 @@ public final class Analysis {
         if (activity == null) return;
         String name = activity.getClass().getName();
         boolean withBar = SCREENS.contains(name);
-        if (!withBar && !ARROW_SCREENS.contains(name)) return;
+        boolean arrowScreen = ARROW_SCREENS.contains(name);
+        boolean live = GameReview.isLiveMatch(activity);
+        if (!withBar && !arrowScreen && !live) return;
         String fen = fen(position);
         if (fen == null) return;
         View decor = activity.getWindow().getDecorView();
+        // Live games are allowed to register a position for the future Hint button, but the
+        // normal position callback must never analyse or publish Stockfish output by itself.
+        if (live) {
+            if (!Features.hintPatched() || !hintEnabled()) {
+                liveGame = false;
+                MAIN.post(() -> Arrows.clearEngine(decor));
+                return;
+            }
+            liveGame = true;
+            wanted = fen;
+            WeakReference<View> screen = new WeakReference<>(decor);
+            wantedScreen = screen;
+            if (searching) ENGINE.stopSearch();
+            MAIN.removeCallbacks(IDLE);
+            MAIN.post(() -> Arrows.clearEngine(decor));
+            WORKER.execute(() -> analyse(fen, screen, false, false));
+            return;
+        }
+        liveGame = false;
         // In a review by Lichess's servers chess.com shows Lichess's better move on each move Lichess
         // marked; Stockfish looks at the other positions live.
         if (name.equals(REVIEW_SCREEN) && GameReview.lichessReview() && GameReview.lichessArrow(fen)) {
@@ -115,10 +140,25 @@ public final class Analysis {
             View view = screen.get();
             if (view != null) Arrows.clearEngine(view);
         });
-        WORKER.execute(() -> analyse(fen, screen, withBar));
+        WORKER.execute(() -> analyse(fen, screen, withBar, true));
     }
 
-    private static void analyse(String fen, WeakReference<View> screen, boolean withBar) {
+    /** Starts or refreshes analysis for the current live-game position when Hint needs it. */
+    public static boolean requestLiveHint() {
+        if (!liveGame || !Features.hintPatched() || !enabled()) return false;
+        Activity activity = Utils.topActivity();
+        if (!GameReview.isLiveMatch(activity)) return false;
+        String fen = wanted;
+        View screen = wantedScreen.get();
+        if (fen == null || screen == null) return false;
+        WeakReference<View> reference = new WeakReference<>(screen);
+        if (searching) ENGINE.stopSearch();
+        MAIN.removeCallbacks(IDLE);
+        WORKER.execute(() -> analyse(fen, reference, false, false));
+        return true;
+    }
+
+    private static void analyse(String fen, WeakReference<View> screen, boolean withBar, boolean reveal) {
         if (!fen.equals(wanted)) return;
         Context context = Utils.context();
         if (context == null) return;
@@ -132,22 +172,28 @@ public final class Analysis {
         searching = true;
         Engine.Result result;
         try {
-            result = ENGINE.analyse(fen, depth(), lines(), partial -> publish(fen, partial, screen, withBar));
+            result = ENGINE.analyse(fen, depth(), reveal ? lines() : hintLines(),
+                partial -> publish(fen, partial, screen, withBar, reveal));
         } finally {
             searching = false;
         }
-        publish(fen, result, screen, withBar);
+        publish(fen, result, screen, withBar, reveal);
         MAIN.removeCallbacks(IDLE);
         MAIN.postDelayed(IDLE, IDLE_MS);
     }
 
-    private static void publish(String fen, Engine.Result result, WeakReference<View> screen, boolean withBar) {
+    private static void publish(String fen, Engine.Result result, WeakReference<View> screen,
+                                boolean withBar, boolean reveal) {
         if (!fen.equals(wanted) || !result.valid()) return;
-        int[][] moves = arrows() ? squares(result.moves) : new int[0][];
+        // Hidden live results must keep their move even when the ordinary Stockfish-arrows
+        // preference is off; the Hint button has its own reveal state.
+        int[][] moves = (reveal && !arrows()) ? new int[0][] : squares(result.moves);
         float score = withBar && bar() ? result.score : Float.NaN;
         MAIN.post(() -> {
             View view = screen.get();
-            if (view != null && fen.equals(wanted)) Arrows.showEngine(view, moves, score, result.mate, result.over);
+            if (view == null || !fen.equals(wanted)) return;
+            if (reveal) Arrows.showEngine(view, moves, score, result.mate, result.over);
+            else Arrows.storeEngine(view, moves, score, result.mate, result.over);
         });
     }
 
@@ -243,6 +289,39 @@ public final class Analysis {
     public static void setBar(boolean on) {
         SharedPreferences preferences = Features.preferences();
         if (preferences != null) preferences.edit().putBoolean(BAR, on).apply();
+        wanted = null;
+    }
+
+    public static boolean hintEnabled() {
+        SharedPreferences preferences = Features.preferences();
+        return preferences == null || preferences.getBoolean(HINT, true);
+    }
+
+    public static void setHintEnabled(boolean on) {
+        SharedPreferences preferences = Features.preferences();
+        if (preferences != null) preferences.edit().putBoolean(HINT, on).apply();
+        if (!on) {
+            liveGame = false;
+            if (searching) ENGINE.stopSearch();
+            MAIN.removeCallbacks(IDLE);
+            Activity activity = Utils.topActivity();
+            if (activity != null) {
+                View decor = activity.getWindow().getDecorView();
+                MAIN.post(() -> Arrows.clearEngine(decor));
+            }
+        }
+        wanted = null;
+    }
+
+    public static int hintLines() {
+        SharedPreferences preferences = Features.preferences();
+        int lines = preferences == null ? 1 : preferences.getInt(HINT_LINES, 1);
+        return Math.max(1, Math.min(5, lines));
+    }
+
+    public static void setHintLines(int lines) {
+        SharedPreferences preferences = Features.preferences();
+        if (preferences != null) preferences.edit().putInt(HINT_LINES, lines).apply();
         wanted = null;
     }
 }

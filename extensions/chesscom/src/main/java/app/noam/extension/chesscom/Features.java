@@ -15,6 +15,7 @@ public final class Features {
     public static final String CUSTOM_TABS = "custom_tabs";
     public static final String ARCADE = "arcade";
     public static final String ARROWS = "arrows";
+    public static final String HINT = "hint";
     public static final String BOARD_COLORS = "board_colors";
     public static final String AMOLED = "amoled";
     public static final String ACCENT = "accent";
@@ -154,6 +155,7 @@ public final class Features {
     public static boolean customTabsPatched() { return false; }
     public static boolean arcadePatched() { return false; }
     public static boolean arrowsPatched() { return false; }
+    public static boolean hintPatched() { return false; }
     public static boolean boardColorsPatched() { return false; }
     public static boolean amoledPatched() { return false; }
     public static boolean accentPatched() { return false; }

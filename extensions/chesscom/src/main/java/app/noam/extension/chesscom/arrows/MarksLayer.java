@@ -12,6 +12,7 @@ import java.util.Locale;
 
 import app.noam.extension.chesscom.board.Board;
 import app.noam.extension.chesscom.board.BoardViews;
+import app.noam.extension.chesscom.stockfish.Analysis;
 
 /**
  * A board's marked squares (under the pieces) or arrows (over the resting pieces), in the
@@ -24,6 +25,9 @@ final class MarksLayer extends View {
     private static final float TAIL_PADDING = 8 * 0.045f;
     /** Stockfish's lines, best first: blue, fading for the weaker ones. */
     private static final int[] ENGINE_COLORS = {0xCC1D6FD6, 0x801D6FD6, 0x501D6FD6};
+    private static final int[] HINT_COLORS = {
+        0xCC1D6FD6, 0xA81D6FD6, 0x841D6FD6, 0x601D6FD6, 0x401D6FD6,
+    };
 
     private final ViewGroup pieceView;
     private final View board;
@@ -67,11 +71,27 @@ final class MarksLayer extends View {
             return;
         }
         int[][] engine = marks.engineMoves;
-        for (int i = engine.length - 1; i >= 0; i--) {
-            paint.setColor(ENGINE_COLORS[Math.min(i, ENGINE_COLORS.length - 1)]);
-            drawArrow(canvas, engine[i][0], engine[i][1], size, flip);
+        if (marks.hintStage == 1 && engine.length > 0) {
+            int count = Math.min(Math.min(Analysis.hintLines(), engine.length), HINT_COLORS.length);
+            for (int i = 0; i < count; i++) {
+                paint.setColor(HINT_COLORS[i]);
+                int square = engine[i][0];
+                float left = Board.left(square, flip, size), top = Board.top(square, flip, size);
+                canvas.drawRect(left, top, left + size, top + size, paint);
+            }
+        } else if (marks.hintStage == 2 && engine.length > 0) {
+            int count = Math.min(Math.min(Analysis.hintLines(), engine.length), HINT_COLORS.length);
+            for (int i = 0; i < count; i++) {
+                paint.setColor(HINT_COLORS[i]);
+                drawArrow(canvas, engine[i][0], engine[i][1], size, flip);
+            }
+        } else if (!marks.engineHidden) {
+            for (int i = engine.length - 1; i >= 0; i--) {
+                paint.setColor(ENGINE_COLORS[Math.min(i, ENGINE_COLORS.length - 1)]);
+                drawArrow(canvas, engine[i][0], engine[i][1], size, flip);
+            }
         }
-        if (!Float.isNaN(marks.engineScore)) drawEval(canvas, size, flip);
+        if (!marks.engineHidden && !Float.isNaN(marks.engineScore)) drawEval(canvas, size, flip);
         paint.setColor(Arrows.ARROW_COLOR);
         for (int[] arrow : marks.arrows) drawArrow(canvas, arrow[0], arrow[1], size, flip);
         if (marks.drawing) {
